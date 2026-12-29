@@ -7,10 +7,21 @@ import it.unisa.resolveIt.model.repository.GestoreRepository;
 import it.unisa.resolveIt.model.repository.OperatoreRepository;
 import it.unisa.resolveIt.registrazione.dto.RegistraUtenteDTO;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class RegistrazioneImpl implements RegistrazioneService{
@@ -27,14 +38,53 @@ public class RegistrazioneImpl implements RegistrazioneService{
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private MailService mailService;
+
+    @Value("${app.base-url:http://localhost:8080}")
+    private String baseUrl;
+
+    @Value("${app.registration.confirmation-expiration-hours:2}")
+    private long confirmationExpirationHours;
+
     @Override
     @PreAuthorize("isAnonymous()")
+    @Transactional
     public UserDetails registerClient(RegistraUtenteDTO dto) {
         validateRegistration(dto);
         String passwordHash = passwordEncoder.encode(dto.getPassword());
 
         Cliente nuovoCliente = new Cliente(dto.getNome(), dto.getCognome(), dto.getEmail(), passwordHash);
-        return clienteRepository.save(nuovoCliente);
+        String token = UUID.randomUUID().toString();
+        nuovoCliente.richiediConfermaEmail(hashToken(token),
+                LocalDateTime.now().plusHours(confirmationExpirationHours));
+        Cliente clienteSalvato = clienteRepository.save(nuovoCliente);
+
+        mailService.sendConfirmationEmail(clienteSalvato.getEmail(),
+                baseUrl.replaceAll("/+$", "") + "/register/confirm?token=" + Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(token.getBytes(StandardCharsets.UTF_8)));
+        return clienteSalvato;
+    }
+
+    @Override
+    @Transactional
+    public UserDetails confirmClientEmail(String encodedToken) {
+        String token;
+        try {
+            token = new String(Base64.getUrlDecoder().decode(encodedToken), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException exception) {
+            throw new RuntimeException("Link di conferma non valido o scaduto.");
+        }
+
+        Optional<Cliente> clienteDaConfermare = clienteRepository.findByTokenConferma(hashToken(token));
+        Cliente cliente = clienteDaConfermare
+                .filter(c -> c.getScadenzaTokenConferma() != null
+                        && c.getScadenzaTokenConferma().isAfter(LocalDateTime.now()))
+                .orElseThrow(() -> new RuntimeException("Link di conferma non valido o scaduto."));
+
+        cliente.confermaEmail();
+        clienteRepository.save(cliente);
+        return cliente;
     }
 
 
@@ -59,5 +109,15 @@ public class RegistrazioneImpl implements RegistrazioneService{
             throw new RuntimeException("Le password non coincidono!");
         }
     }
-    
+
+    private String hashToken(String token) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Algoritmo di hashing non disponibile.", exception);
+        }
+    }
+
 }

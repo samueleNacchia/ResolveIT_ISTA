@@ -21,8 +21,10 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -162,9 +164,7 @@ public class RegistrazioneIntegrationTest {
     }
 
     /**
-     * Testa lo scenario di successo per la registrazione di un nuovo Cliente.
-     * Verifica che, dopo l'inserimento di dati validi, l'utente venga reindirizzato alla homepage
-     * e che avvenga l'autenticazione automatica (Auto-Login).
+     * Testa che la registrazione richieda la conferma email senza autenticare automaticamente.
      */
     @Test
     @WithAnonymousUser
@@ -181,8 +181,33 @@ public class RegistrazioneIntegrationTest {
                         .param("cognome", "Rossi")
                         .with(csrf()))
                 .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/registrazione-in-attesa"))
+                .andExpect(flash().attribute("email", "mario@email.it"))
+                .andExpect(unauthenticated());
+    }
+
+    @Test
+    @WithAnonymousUser
+    public void paginaRegistrazioneInAttesa_Successo() throws Exception {
+        mockMvc.perform(get("/registrazione-in-attesa"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("registrazione-in-attesa"));
+    }
+
+    @Test
+    public void confermaRegistrazione_EsegueLoginAutomatico() throws Exception {
+        Cliente cliente = new Cliente("Mario", "Rossi", "mario@email.it", "hashedPass");
+        when(registrazioneService.confirmClientEmail("token-valido")).thenReturn(cliente);
+
+        var result = mockMvc.perform(get("/register/confirm").param("token", "token-valido"))
+                .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/ticket/home"))
-                .andExpect(authenticated().withUsername("mario@email.it")); // Verifica Auto-Login
+                .andReturn();
+
+        mockMvc.perform(get("/registrazione-in-attesa").session(
+                        (org.springframework.mock.web.MockHttpSession) result.getRequest().getSession(false)))
+                .andExpect(status().isOk())
+                .andExpect(authenticated().withUsername("mario@email.it"));
     }
 
     /**

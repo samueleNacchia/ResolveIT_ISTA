@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>ResolveIT - Conferma registrazione</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <link rel="stylesheet" th:href="@{/css/base.css}">
+    <link rel="stylesheet" th:href="@{/css/auth.css}">
+    <link rel="stylesheet" th:href="@{/css/footer.css}">
+</head>
+<body>
+
+<main class="auth-main">
+    <div class="hero-section">
+        <h1>Il tuo helpdesk,<br> sempre sotto<br> controllo</h1>
+        <img th:src="@{/images/landingImage.png}" alt="Landing" class="hero-image">
+    </div>
+
+    <div class="form-section">
+        <div class="auth-card">
+            <div class="pending-icon">
+                <i class="fa-solid fa-envelope-circle-check"></i>
+            </div>
+            <h2>Controlla la tua email</h2>
+            <p class="pending-message">
+                Abbiamo inviato un link di conferma
+                <span th:if="${email != null}" th:text="|all'indirizzo ${email}|"></span>.
+            </p>
+            <p class="pending-message">
+                Conferma l'indirizzo email per poter accedere a ResolveIT.
+            </p>
+            <div class="auth-footer">
+                <p><a th:href="@{/login-form}">Torna al login</a></p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<div th:replace="~{fragments/footer :: footer-fragment}"></div>
+
+</body>
+</html>

@@ -13,6 +13,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
 import java.util.List;
+import java.time.LocalDateTime;
 
 @Entity
 public class Cliente implements UserDetails {
@@ -36,6 +37,9 @@ public class Cliente implements UserDetails {
     @NotBlank
     private String password;
     private boolean attivo = true;
+    private boolean emailConfermata = true;
+    private String tokenConferma;
+    private LocalDateTime scadenzaTokenConferma;
 
 
     @Override
@@ -110,11 +114,31 @@ public class Cliente implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return this.attivo;
+        return this.attivo && this.emailConfermata;
     }
 
     public void disable() {
         this.attivo = false;
+    }
+
+    public void richiediConfermaEmail(String token, LocalDateTime scadenza) {
+        this.emailConfermata = false;
+        this.tokenConferma = token;
+        this.scadenzaTokenConferma = scadenza;
+    }
+
+    public void confermaEmail() {
+        this.emailConfermata = true;
+        this.tokenConferma = null;
+        this.scadenzaTokenConferma = null;
+    }
+
+    public String getTokenConferma() {
+        return tokenConferma;
+    }
+
+    public LocalDateTime getScadenzaTokenConferma() {
+        return scadenzaTokenConferma;
     }
 
 }

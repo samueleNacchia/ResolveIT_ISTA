@@ -3,23 +3,32 @@ package it.unisa.resolveIt.registrazione.control;
 import it.unisa.resolveIt.registrazione.dto.RegistraUtenteDTO;
 import it.unisa.resolveIt.registrazione.service.RegistrazioneService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class RegistrazioneController {
 
     @Autowired
     private RegistrazioneService registrazioneService;
+
+    @Autowired
+    private SecurityContextRepository securityContextRepository;
 
     //GET: Mostra il form vuoto quando apri la pagina
     @GetMapping("/register")
@@ -33,7 +42,9 @@ public class RegistrazioneController {
     //POST: Riceve i dati quando premi "Registrati"
 
     @PostMapping("/register")
-    public String registerClientController(@Valid @ModelAttribute("utenteDTO") RegistraUtenteDTO dto, BindingResult result, Model model, HttpServletRequest request) {
+    public String registerClientController(@Valid @ModelAttribute("utenteDTO") RegistraUtenteDTO dto,
+                                           BindingResult result, Model model,
+                                           RedirectAttributes redirectAttributes) {
 
         if (dto.getPassword() != null && !dto.getPassword().isEmpty()) {
             if (!dto.getPassword().equals(dto.getConfermaPassword())) {
@@ -48,20 +59,42 @@ public class RegistrazioneController {
         }
 
         try {
-            // Logica per l'utente anonimo che si registra come Cliente
-            UserDetails user = registrazioneService.registerClient(dto);
-
-            // Auto-login per il nuovo Cliente
-            UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-            SecurityContextHolder.getContext().setAuthentication(authToken);
-            request.getSession(true).setAttribute("SPRING_SECURITY_CONTEXT", SecurityContextHolder.getContext());
-
-            return "redirect:/ticket/home";
+            registrazioneService.registerClient(dto);
+            redirectAttributes.addFlashAttribute("email", dto.getEmail());
+            return "redirect:/registrazione-in-attesa";
 
         } catch (Exception e) {
             //Errore logico (errore del service)
             model.addAttribute("errorMessage", e.getMessage());
             return "registrazione";
+        }
+    }
+
+    @GetMapping({"/registrazione-in-attesa", "/register/pending"})
+    public String showRegistrationPendingPage() {
+        return "registrazione-in-attesa";
+    }
+
+    @GetMapping("/register/confirm")
+    public String confirmClientEmail(@RequestParam String token, RedirectAttributes redirectAttributes,
+                                     HttpServletRequest request, HttpServletResponse response) {
+        try {
+            UserDetails client = registrazioneService.confirmClientEmail(token);
+            Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
+                    client, null, client.getAuthorities());
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authentication);
+            SecurityContextHolder.setContext(context);
+            if (request.getSession(false) != null) {
+                request.changeSessionId();
+            }
+            securityContextRepository.saveContext(context, request, response);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Email confermata. Benvenuto su ResolveIT.");
+            return "redirect:/ticket/home";
+        } catch (RuntimeException exception) {
+            redirectAttributes.addFlashAttribute("errorMessage", exception.getMessage());
+            return "redirect:/login-form";
         }
     }
 

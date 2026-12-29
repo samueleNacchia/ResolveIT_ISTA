@@ -13,6 +13,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -32,6 +40,9 @@ class RegistrazioneServiceTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private MailService mailService;
 
     @InjectMocks
     private RegistrazioneImpl registrazioneService; // La classe da testare
@@ -115,28 +126,63 @@ class RegistrazioneServiceTest {
     }
 
     /**
-     * Testa il flusso completo di registrazione di un nuovo Cliente con dati validi.
-     * Verifica che la password venga criptata, che l'oggetto venga salvato correttamente
-     * e che il servizio restituisca le credenziali (UserDetails) del nuovo utente.
+     * Verifica che il nuovo cliente rimanga disabilitato fino alla conferma email.
      */
     @Test
     void testRegistrazioneCliente_Successo() {
         RegistraUtenteDTO dto = new RegistraUtenteDTO("Mario", "Rossi", "mario@test.com", "password", "password");
 
-        Cliente clienteSalvato = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
-
+        ReflectionTestUtils.setField(registrazioneService, "baseUrl", "http://localhost:8080");
+        ReflectionTestUtils.setField(registrazioneService, "confirmationExpirationHours", 2L);
         when(clienteRepository.existsByEmail(anyString())).thenReturn(false);
         when(operatoreRepository.existsByEmail(anyString())).thenReturn(false);
         when(gestoreRepository.existsByEmail(anyString())).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("passwordCriptata");
-        when(clienteRepository.save(any(Cliente.class))).thenReturn(clienteSalvato);
+        when(clienteRepository.save(any(Cliente.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserDetails risultato = registrazioneService.registerClient(dto);
 
         assertNotNull(risultato);
+        assertFalse(risultato.isEnabled());
 
-        // Verifica che il save sia stato chiamato
         verify(clienteRepository, times(1)).save(any(Cliente.class));
+        verify(mailService).sendConfirmationEmail(eq("mario@test.com"), contains("/register/confirm?token="));
+    }
+
+    @Test
+    void confermaEmail_abilitaClienteEConsumaToken() throws Exception {
+        String rawToken = "token-valido";
+        String tokenHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
+        String encodedToken = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(rawToken.getBytes(StandardCharsets.UTF_8));
+        Cliente cliente = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
+        cliente.richiediConfermaEmail(tokenHash, LocalDateTime.now().plusHours(1));
+        when(clienteRepository.findByTokenConferma(tokenHash)).thenReturn(Optional.of(cliente));
+
+        UserDetails confirmedClient = registrazioneService.confirmClientEmail(encodedToken);
+
+        assertTrue(cliente.isEnabled());
+        assertNull(cliente.getTokenConferma());
+        assertSame(cliente, confirmedClient);
+        verify(clienteRepository).save(cliente);
+    }
+
+    @Test
+    void confermaEmail_tokenScadutoNonAbilitaCliente() throws Exception {
+        String rawToken = "token-scaduto";
+        String tokenHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
+        String encodedToken = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(rawToken.getBytes(StandardCharsets.UTF_8));
+        Cliente cliente = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
+        cliente.richiediConfermaEmail(tokenHash, LocalDateTime.now().minusSeconds(1));
+        when(clienteRepository.findByTokenConferma(tokenHash)).thenReturn(Optional.of(cliente));
+
+        assertThrows(RuntimeException.class, () -> registrazioneService.confirmClientEmail(encodedToken));
+
+        assertFalse(cliente.isEnabled());
+        verify(clienteRepository, never()).save(any(Cliente.class));
     }
 
     /**

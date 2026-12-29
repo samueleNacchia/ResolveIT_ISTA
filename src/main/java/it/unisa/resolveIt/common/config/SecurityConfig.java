@@ -13,6 +13,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 
 import java.util.Set;
 
@@ -27,12 +29,21 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                                   SecurityContextRepository securityContextRepository) throws Exception {
         http
+                .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(auth -> auth
                         // pagine pubbliche
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/login-form", "/register").anonymous()
+                        .requestMatchers("/registrazione-in-attesa", "/register/pending").permitAll()
+                        .requestMatchers("/register/confirm").permitAll()
 
                         // GET /gestore e POST di gestione account/categorie: solo GESTORE
                         .requestMatchers(HttpMethod.GET, "/gestore").hasAuthority("GESTORE")
