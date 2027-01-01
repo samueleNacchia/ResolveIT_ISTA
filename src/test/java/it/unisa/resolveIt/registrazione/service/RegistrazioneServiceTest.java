@@ -1,5 +1,6 @@
 package it.unisa.resolveIt.registrazione.service;
 
+import it.unisa.resolveIt.common.MailService;
 import it.unisa.resolveIt.model.entity.Cliente;
 import it.unisa.resolveIt.model.entity.Operatore;
 import it.unisa.resolveIt.model.repository.ClienteRepository;
@@ -169,7 +170,7 @@ class RegistrazioneServiceTest {
     }
 
     @Test
-    void confermaEmail_tokenScadutoNonAbilitaCliente() throws Exception {
+    void confermaEmail_tokenScadutoInviaNuovoTokenESovrascriveIlPrecedente() throws Exception {
         String rawToken = "token-scaduto";
         String tokenHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                 .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
@@ -178,11 +179,44 @@ class RegistrazioneServiceTest {
         Cliente cliente = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
         cliente.richiediConfermaEmail(tokenHash, LocalDateTime.now().minusSeconds(1));
         when(clienteRepository.findByTokenConferma(tokenHash)).thenReturn(Optional.of(cliente));
+        ReflectionTestUtils.setField(registrazioneService, "baseUrl", "http://localhost:8080");
+        ReflectionTestUtils.setField(registrazioneService, "confirmationExpirationHours", 2L);
 
-        assertThrows(RuntimeException.class, () -> registrazioneService.confirmClientEmail(encodedToken));
+        UserDetails result = registrazioneService.confirmClientEmail(encodedToken);
 
+        assertSame(cliente, result);
         assertFalse(cliente.isEnabled());
+        assertNotEquals(tokenHash, cliente.getTokenConferma());
+        assertTrue(cliente.getScadenzaTokenConferma().isAfter(LocalDateTime.now()));
+        verify(clienteRepository).save(cliente);
+        verify(mailService).sendConfirmationEmail(eq("mario@test.com"), contains("/register/confirm?token="));
+    }
+
+    @Test
+    void reinvioConfermaSovrascriveTokenPerClienteNonVerificato() throws Exception {
+        Cliente cliente = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
+        cliente.richiediConfermaEmail("token-precedente", LocalDateTime.now().minusHours(1));
+        when(clienteRepository.findByEmail("mario@test.com")).thenReturn(cliente);
+        ReflectionTestUtils.setField(registrazioneService, "baseUrl", "http://localhost:8080");
+        ReflectionTestUtils.setField(registrazioneService, "confirmationExpirationHours", 2L);
+
+        registrazioneService.resendConfirmationEmail("mario@test.com");
+
+        assertNotEquals("token-precedente", cliente.getTokenConferma());
+        assertTrue(cliente.getScadenzaTokenConferma().isAfter(LocalDateTime.now()));
+        verify(clienteRepository).save(cliente);
+        verify(mailService).sendConfirmationEmail(eq("mario@test.com"), contains("/register/confirm?token="));
+    }
+
+    @Test
+    void reinvioConfermaNonInviaEmailAClienteGiaVerificato() {
+        Cliente cliente = new Cliente("Mario", "Rossi", "mario@test.com", "passwordCriptata");
+        when(clienteRepository.findByEmail("mario@test.com")).thenReturn(cliente);
+
+        registrazioneService.resendConfirmationEmail("mario@test.com");
+
         verify(clienteRepository, never()).save(any(Cliente.class));
+        verifyNoInteractions(mailService);
     }
 
     /**

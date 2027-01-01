@@ -75,11 +75,26 @@ public class RegistrazioneController {
         return "registrazione-in-attesa";
     }
 
+    @PostMapping("/register/resend")
+    public String resendConfirmationEmail(@RequestParam String email, RedirectAttributes redirectAttributes) {
+        registrazioneService.resendConfirmationEmail(email);
+        redirectAttributes.addFlashAttribute("email", email);
+        redirectAttributes.addFlashAttribute("successMessage",
+                "Se l'indirizzo è associato a un account non verificato, riceverai un nuovo link di conferma.");
+        return "redirect:/registrazione-in-attesa";
+    }
+
     @GetMapping("/register/confirm")
     public String confirmClientEmail(@RequestParam String token, RedirectAttributes redirectAttributes,
                                      HttpServletRequest request, HttpServletResponse response) {
         try {
             UserDetails client = registrazioneService.confirmClientEmail(token);
+            if (!client.isEnabled()) {
+                redirectAttributes.addFlashAttribute("email", client.getUsername());
+                redirectAttributes.addFlashAttribute("successMessage",
+                        "Il link è scaduto. Ti abbiamo inviato un nuovo link di conferma.");
+                return "redirect:/registrazione-in-attesa";
+            }
             Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
                     client, null, client.getAuthorities());
             SecurityContext context = SecurityContextHolder.createEmptyContext();

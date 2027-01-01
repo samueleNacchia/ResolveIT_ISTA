@@ -10,6 +10,7 @@ import org.springframework.security.config.annotation.web.configuration.WebSecur
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -17,6 +18,8 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextRepository;
 
 import java.util.Set;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 @Configuration
 @EnableWebSecurity
@@ -44,6 +47,7 @@ public class SecurityConfig {
                         .requestMatchers("/login-form", "/register").anonymous()
                         .requestMatchers("/registrazione-in-attesa", "/register/pending").permitAll()
                         .requestMatchers("/register/confirm").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/register/resend").permitAll()
 
                         // GET /gestore e POST di gestione account/categorie: solo GESTORE
                         .requestMatchers(HttpMethod.GET, "/gestore").hasAuthority("GESTORE")
@@ -77,7 +81,15 @@ public class SecurityConfig {
                                 response.sendRedirect(request.getContextPath() + "/");
                             }
                         })
-                        .failureUrl("/login-form?error=true")
+                        .failureHandler((request, response, exception) -> {
+                            if (exception instanceof DisabledException) {
+                                String email = request.getParameter("username");
+                                response.sendRedirect("/login-form?unverified=true&email="
+                                        + URLEncoder.encode(email == null ? "" : email, StandardCharsets.UTF_8));
+                            } else {
+                                response.sendRedirect("/login-form?error=true");
+                            }
+                        })
                 )
                 .logout(logout -> logout
                         .logoutUrl("/logout")

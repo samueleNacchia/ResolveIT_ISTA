@@ -1,5 +1,6 @@
 package it.unisa.resolveIt.registrazione.service;
 
+import it.unisa.resolveIt.common.MailService;
 import it.unisa.resolveIt.model.entity.Cliente;
 import it.unisa.resolveIt.model.entity.Operatore;
 import it.unisa.resolveIt.model.repository.ClienteRepository;
@@ -55,14 +56,9 @@ public class RegistrazioneImpl implements RegistrazioneService{
         String passwordHash = passwordEncoder.encode(dto.getPassword());
 
         Cliente nuovoCliente = new Cliente(dto.getNome(), dto.getCognome(), dto.getEmail(), passwordHash);
-        String token = UUID.randomUUID().toString();
-        nuovoCliente.richiediConfermaEmail(hashToken(token),
-                LocalDateTime.now().plusHours(confirmationExpirationHours));
+        String token = createConfirmationToken(nuovoCliente);
         Cliente clienteSalvato = clienteRepository.save(nuovoCliente);
-
-        mailService.sendConfirmationEmail(clienteSalvato.getEmail(),
-                baseUrl.replaceAll("/+$", "") + "/register/confirm?token=" + Base64.getUrlEncoder().withoutPadding()
-                        .encodeToString(token.getBytes(StandardCharsets.UTF_8)));
+        sendConfirmationEmail(clienteSalvato, token);
         return clienteSalvato;
     }
 
@@ -78,13 +74,34 @@ public class RegistrazioneImpl implements RegistrazioneService{
 
         Optional<Cliente> clienteDaConfermare = clienteRepository.findByTokenConferma(hashToken(token));
         Cliente cliente = clienteDaConfermare
-                .filter(c -> c.getScadenzaTokenConferma() != null
-                        && c.getScadenzaTokenConferma().isAfter(LocalDateTime.now()))
                 .orElseThrow(() -> new RuntimeException("Link di conferma non valido o scaduto."));
+        if (cliente.getScadenzaTokenConferma() == null
+                || !cliente.getScadenzaTokenConferma().isAfter(LocalDateTime.now())) {
+            if (!cliente.isEmailConfermata() && cliente.isAttivo()) {
+                String newToken = createConfirmationToken(cliente);
+                clienteRepository.save(cliente);
+                sendConfirmationEmail(cliente, newToken);
+                return cliente;
+            }
+            throw new RuntimeException("Link di conferma non valido o scaduto.");
+        }
 
         cliente.confermaEmail();
         clienteRepository.save(cliente);
         return cliente;
+    }
+
+    @Override
+    @Transactional
+    public void resendConfirmationEmail(String email) {
+        Cliente cliente = clienteRepository.findByEmail(email);
+        if (cliente == null || cliente.isEmailConfermata() || !cliente.isAttivo()) {
+            return;
+        }
+
+        String token = createConfirmationToken(cliente);
+        clienteRepository.save(cliente);
+        sendConfirmationEmail(cliente, token);
     }
 
 
@@ -118,6 +135,20 @@ public class RegistrazioneImpl implements RegistrazioneService{
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("Algoritmo di hashing non disponibile.", exception);
         }
+    }
+
+    private String createConfirmationToken(Cliente cliente) {
+        String token = UUID.randomUUID().toString();
+        cliente.richiediConfermaEmail(hashToken(token),
+                LocalDateTime.now().plusHours(confirmationExpirationHours));
+        return token;
+    }
+
+    private void sendConfirmationEmail(Cliente cliente, String token) {
+        String encodedToken = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(token.getBytes(StandardCharsets.UTF_8));
+        mailService.sendConfirmationEmail(cliente.getEmail(),
+                baseUrl.replaceAll("/+$", "") + "/register/confirm?token=" + encodedToken);
     }
 
 }

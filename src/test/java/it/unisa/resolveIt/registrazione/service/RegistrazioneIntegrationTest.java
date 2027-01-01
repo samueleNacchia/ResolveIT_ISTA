@@ -4,6 +4,7 @@ import it.unisa.resolveIt.model.entity.Cliente;
 import it.unisa.resolveIt.model.repository.ClienteRepository;
 import it.unisa.resolveIt.model.repository.GestoreRepository;
 import it.unisa.resolveIt.model.repository.OperatoreRepository;
+import it.unisa.resolveIt.autenticazione.service.AutenticazioneService;
 import it.unisa.resolveIt.registrazione.dto.RegistraUtenteDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,9 @@ public class RegistrazioneIntegrationTest {
 
     @MockitoBean
     private RegistrazioneService registrazioneService;
+
+    @MockitoBean
+    private AutenticazioneService autenticazioneService;
 
     @Autowired
     private WebApplicationContext context;
@@ -192,6 +196,49 @@ public class RegistrazioneIntegrationTest {
         mockMvc.perform(get("/registrazione-in-attesa"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("registrazione-in-attesa"));
+    }
+
+    @Test
+    @WithAnonymousUser
+    public void reinvioTokenDaPaginaAttesa() throws Exception {
+        mockMvc.perform(post("/register/resend")
+                        .param("email", "mario@email.it")
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/registrazione-in-attesa"))
+                .andExpect(flash().attribute("email", "mario@email.it"))
+                .andExpect(flash().attributeExists("successMessage"));
+
+        verify(registrazioneService).resendConfirmationEmail("mario@email.it");
+    }
+
+    @Test
+    @WithAnonymousUser
+    public void accessoConAccountDisabilitatoMostraAzioneReinvio() throws Exception {
+        Cliente clienteNonVerificato = new Cliente("Mario", "Rossi", "mario@email.it", "hashedPass");
+        clienteNonVerificato.richiediConfermaEmail("hash", java.time.LocalDateTime.now().plusHours(1));
+        when(autenticazioneService.loadUserByUsername("mario@email.it")).thenReturn(clienteNonVerificato);
+
+        mockMvc.perform(post("/login")
+                        .param("username", "mario@email.it")
+                        .param("password", "password")
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login-form?unverified=true&email=mario%40email.it"));
+    }
+
+    @Test
+    @WithAnonymousUser
+    public void linkScadutoReindirizzaAllaPaginaDiReinvio() throws Exception {
+        Cliente clienteNonVerificato = new Cliente("Mario", "Rossi", "mario@email.it", "hashedPass");
+        when(registrazioneService.confirmClientEmail("token-scaduto")).thenReturn(clienteNonVerificato);
+
+        mockMvc.perform(get("/register/confirm").param("token", "token-scaduto"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/registrazione-in-attesa"))
+                .andExpect(flash().attribute("email", "mario@email.it"))
+                .andExpect(flash().attribute("successMessage",
+                        "Il link è scaduto. Ti abbiamo inviato un nuovo link di conferma."));
     }
 
     @Test

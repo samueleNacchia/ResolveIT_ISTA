@@ -1,4 +1,4 @@
-package it.unisa.resolveIt.registrazione.service;
+package it.unisa.resolveIt.common;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;

@@ -22,6 +22,13 @@ public interface RegistrazioneService {
     public UserDetails confirmClientEmail(String token);
 
     /**
+     * Invia un nuovo link di conferma se l'indirizzo appartiene a un cliente non ancora verificato.
+     *
+     * @param email indirizzo email del cliente
+     */
+    public void resendConfirmationEmail(String email);
+
+    /**
      * Registra un nuovo operatore nel sistema.
      * Valida i dati forniti e salva l'entitá Operatore nel database.
      *

@@ -117,6 +117,14 @@ public class Cliente implements UserDetails {
         return this.attivo && this.emailConfermata;
     }
 
+    public boolean isEmailConfermata() {
+        return emailConfermata;
+    }
+
+    public boolean isAttivo() {
+        return attivo;
+    }
+
     public void disable() {
         this.attivo = false;
     }
